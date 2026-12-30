@@ -1,1 +1,342 @@
 
+
+const STORAGE_KEY = "KERoles_data";
+
+const defaults = {
+  students: [],
+  attendance: [],
+  homework: [],
+  grades: [],
+  assistants: [
+    { code: "KER-HELP-01", name: "مساعد 1", active: true },
+    { code: "KER-HELP-02", name: "مساعد 2", active: true },
+    { code: "KER-HELP-03", name: "مساعد 3", active: true }
+  ]
+};
+
+let data;
+
+try {
+  data = {
+    ...defaults,
+    ...JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}")
+  };
+} catch {
+  data = { ...defaults };
+}
+
+const content = document.getElementById("content");
+const pageTitle = document.getElementById("page-title");
+
+const pages = {
+  overview: "الرئيسية",
+  students: "الطلاب",
+  attendance: "الحضور والغياب",
+  homework: "الواجبات",
+  grades: "الدرجات",
+  assistants: "المساعدون",
+  settings: "الإعدادات"
+};
+
+let currentPage = "overview";
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+function safe(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c]));
+}
+
+function panel(title, body) {
+  return `
+    <section class="panel">
+      <div class="panel-head"><h3>${title}</h3></div>
+      ${body}
+    </section>`;
+}
+
+function field(label, name, type = "text") {
+  return `
+    <label class="field">
+      <span>${label}</span>
+      <input name="${name}" type="${type}" required>
+    </label>`;
+}
+
+function table(headers, rows) {
+  return `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr>
+        </thead>
+        <tbody>
+          ${rows.length
+            ? rows.join("")
+            : `<tr><td colspan="${headers.length}">لا توجد بيانات</td></tr>`}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function render() {
+  pageTitle.textContent = pages[currentPage];
+
+  document.querySelectorAll(".nav").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.page === currentPage
+    );
+  });
+
+  if (currentPage === "overview") {
+    content.innerHTML = `
+      <div class="welcome">
+        <div>
+          <span class="eyebrow">أهلاً بك يا مستر كيرلس</span>
+          <h2>مرحباً بك في KERoles</h2>
+          <p>إدارة فصولك وطلابك من مكان واحد.</p>
+        </div>
+        <div class="welcome-mark">K</div>
+      </div>
+
+      <div class="stats">
+        ${stat("الطلاب", data.students.length)}
+        ${stat("الحضور", data.attendance.length)}
+        ${stat("الواجبات", data.homework.length)}
+        ${stat("المساعدون", data.assistants.length)}
+      </div>
+
+      ${panel("آخر الطلاب", table(
+        ["الاسم", "الصف"],
+        data.students.slice(-5).reverse().map(s =>
+          `<tr><td>${safe(s.name)}</td><td>${safe(s.grade)}</td></tr>`
+        )
+      ))}
+
+      <div class="notice">
+        نسخة تجريبية - البيانات محفوظة على هذا المتصفح فقط.
+      </div>`;
+  }
+
+  if (currentPage === "students") {
+    content.innerHTML =
+      panel("إضافة طالب", `
+        <form id="student-form" class="form-grid">
+          ${field("اسم الطالب", "name")}
+          ${field("الصف أو المجموعة", "grade")}
+          ${field("رقم الهاتف", "phone")}
+          <button class="primary">إضافة الطالب</button>
+        </form>
+      `) +
+      panel("قائمة الطلاب", table(
+        ["الاسم", "الصف", "الهاتف", "حذف"],
+        data.students.map((s, i) => `
+          <tr>
+            <td>${safe(s.name)}</td>
+            <td>${safe(s.grade)}</td>
+            <td>${safe(s.phone)}</td>
+            <td><button data-delete="${i}" class="danger">حذف</button></td>
+          </tr>`
+        )
+      ));
+  }
+
+  if (currentPage === "attendance") {
+    content.innerHTML =
+      panel("تسجيل الحضور", `
+        <form id="attendance-form" class="form-grid">
+          <label class="field">
+            <span>الطالب</span>
+            <select name="student">
+              ${data.students.map((s, i) =>
+                `<option value="${i}">${safe(s.name)}</option>`
+              ).join("")}
+            </select>
+          </label>
+          ${field("التاريخ", "date", "date")}
+          <label class="field">
+            <span>الحالة</span>
+            <select name="status">
+              <option>حاضر</option>
+              <option>غائب</option>
+              <option>متأخر</option>
+            </select>
+          </label>
+          <button class="primary">حفظ الحضور</button>
+        </form>
+      `) +
+      panel("سجل الحضور", table(
+        ["الطالب", "التاريخ", "الحالة"],
+        data.attendance.map(a =>
+          `<tr><td>${safe(a.name)}</td><td>${safe(a.date)}</td><td>${safe(a.status)}</td></tr>`
+        )
+      ));
+  }
+
+  if (currentPage === "homework") {
+    content.innerHTML =
+      panel("إضافة واجب", `
+        <form id="homework-form" class="form-grid">
+          ${field("عنوان الواجب", "title")}
+          ${field("الصف", "grade")}
+          ${field("موعد التسليم", "due", "date")}
+          <button class="primary">إضافة الواجب</button>
+        </form>
+      `) +
+      panel("الواجبات", table(
+        ["الواجب", "الصف", "التسليم"],
+        data.homework.map(h =>
+          `<tr><td>${safe(h.title)}</td><td>${safe(h.grade)}</td><td>${safe(h.due)}</td></tr>`
+        )
+      ));
+  }
+
+  if (currentPage === "grades") {
+    content.innerHTML =
+      panel("إضافة درجة", `
+        <form id="grade-form" class="form-grid">
+          <label class="field">
+            <span>الطالب</span>
+            <select name="student">
+              ${data.students.map((s, i) =>
+                `<option value="${i}">${safe(s.name)}</option>`
+              ).join("")}
+            </select>
+          </label>
+          ${field("اسم الاختبار", "exam")}
+          ${field("الدرجة", "score", "number")}
+          ${field("النهاية العظمى", "total", "number")}
+          <button class="primary">حفظ الدرجة</button>
+        </form>
+      `) +
+      panel("الدرجات", table(
+        ["الطالب", "الاختبار", "الدرجة"],
+        data.grades.map(g =>
+          `<tr><td>${safe(g.name)}</td><td>${safe(g.exam)}</td><td>${safe(g.score)} / ${safe(g.total)}</td></tr>`
+        )
+      ));
+  }
+
+  if (currentPage === "assistants") {
+    content.innerHTML = panel(
+      "إدارة المساعدين",
+      table(
+        ["الكود", "الاسم", "الحالة", "التحكم"],
+        data.assistants.map((a, i) => `
+          <tr>
+            <td>${a.code}</td>
+            <td><input data-name="${i}" value="${safe(a.name)}"></td>
+            <td>${a.active ? "مفعّل" : "موقوف"}</td>
+            <td>
+              <button data-toggle="${i}" class="secondary">
+                ${a.active ? "إيقاف" : "تفعيل"}
+              </button>
+            </td>
+          </tr>`
+        )
+      )
+    );
+  }
+
+  if (currentPage === "settings") {
+    content.innerHTML = panel(
+      "إعدادات المنصة",
+      `<h2>KERoles</h2>
+       <p>منصة مستر كيرلس التعليمية</p>
+       <p>هذه نسخة تجريبية محلية.</p>`
+    );
+  }
+}
+
+function stat(label, value) {
+  return `
+    <article class="stat-card">
+      <div><small>${label}</small><strong>${value}</strong></div>
+    </article>`;
+}
+
+document.addEventListener("click", event => {
+  const nav = event.target.closest(".nav");
+
+  if (nav) {
+    currentPage = nav.dataset.page;
+    render();
+  }
+
+  const del = event.target.closest("[data-delete]");
+
+  if (del) {
+    data.students.splice(Number(del.dataset.delete), 1);
+    save();
+    render();
+  }
+
+  const toggle = event.target.closest("[data-toggle]");
+
+  if (toggle) {
+    const assistant = data.assistants[Number(toggle.dataset.toggle)];
+    assistant.active = !assistant.active;
+    save();
+    render();
+  }
+});
+
+document.addEventListener("change", event => {
+  if (event.target.dataset.name !== undefined) {
+    data.assistants[Number(event.target.dataset.name)].name =
+      event.target.value.trim() || "مساعد";
+    save();
+  }
+});
+
+document.addEventListener("submit", event => {
+  event.preventDefault();
+
+  const form = event.target;
+  const values = Object.fromEntries(new FormData(form));
+
+  if (form.id === "student-form") {
+    data.students.push(values);
+  }
+
+  if (form.id === "attendance-form") {
+    const student = data.students[Number(values.student)];
+    if (!student) return alert("أضف طالباً أولاً");
+
+    data.attendance.push({
+      name: student.name,
+      date: values.date,
+      status: values.status
+    });
+  }
+
+  if (form.id === "homework-form") {
+    data.homework.push(values);
+  }
+
+  if (form.id === "grade-form") {
+    const student = data.students[Number(values.student)];
+    if (!student) return alert("أضف طالباً أولاً");
+
+    data.grades.push({
+      name: student.name,
+      exam: values.exam,
+      score: values.score,
+      total: values.total
+    });
+  }
+
+  save();
+  render();
+  alert("تم الحفظ بنجاح");
+});
+
+render();
