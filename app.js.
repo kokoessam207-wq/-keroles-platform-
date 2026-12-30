@@ -1,1 +1,370 @@
 
+
+const KEY = "keroles_academy_data";
+
+const defaults = {
+  students: [],
+  attendance: {},
+  homework: [],
+  grades: [],
+  assistants: [
+    { code: "KER101", name: "المساعد الأول", active: true },
+    { code: "KER202", name: "المساعد الثاني", active: true },
+    { code: "KER303", name: "المساعد الثالث", active: true }
+  ]
+};
+
+let db;
+try {
+  db = JSON.parse(localStorage.getItem(KEY)) || defaults;
+} catch {
+  db = defaults;
+}
+
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(db));
+}
+
+let page = "overview";
+
+const content = document.getElementById("content");
+const title = document.getElementById("page-title");
+const toastBox = document.getElementById("toast");
+
+function toast(message) {
+  if (!toastBox) return;
+  toastBox.textContent = message;
+  toastBox.classList.add("show");
+  setTimeout(() => toastBox.classList.remove("show"), 2500);
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[char]);
+}
+
+function field(label, id, placeholder = "", type = "text") {
+  return `
+    <label>${label}</label>
+    <input id="${id}" type="${type}" placeholder="${placeholder}">
+  `;
+}
+
+function button(text, action, cls = "primary") {
+  return `<button class="${cls}" onclick="${action}">${text}</button>`;
+}
+
+function render() {
+  const names = {
+    overview: "الرئيسية",
+    students: "الطلاب",
+    attendance: "الحضور والغياب",
+    homework: "الواجبات",
+    grades: "الدرجات",
+    assistants: "المساعدون",
+    settings: "الإعدادات"
+  };
+
+  if (title) title.textContent = names[page] || "KERoles";
+
+  if (page === "overview") renderOverview();
+  if (page === "students") renderStudents();
+  if (page === "attendance") renderAttendance();
+  if (page === "homework") renderHomework();
+  if (page === "grades") renderGrades();
+  if (page === "assistants") renderAssistants();
+  if (page === "settings") renderSettings();
+}
+
+function go(nextPage) {
+  page = nextPage;
+  render();
+}
+
+function renderOverview() {
+  content.innerHTML = `
+    <div class="panel">
+      <h2>مرحباً بك في KERoles</h2>
+      <p>لوحة إدارة المنصة التعليمية</p>
+    </div>
+    <div class="panel">
+      <h3>إحصائيات المنصة</h3>
+      <div class="form-row">
+        <div><strong>${db.students.length}</strong><p>إجمالي الطلاب</p></div>
+        <div><strong>${db.homework.length}</strong><p>الواجبات</p></div>
+        <div><strong>${db.grades.length}</strong><p>الدرجات المسجلة</p></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>القائمة الرئيسية</h3>
+      ${button("إدارة الطلاب", "go('students')")}
+      ${button("الحضور والغياب", "go('attendance')")}
+      ${button("الواجبات", "go('homework')")}
+      ${button("الدرجات", "go('grades')")}
+      ${button("المساعدون", "go('assistants')")}
+    </div>
+  `;
+}
+
+function renderStudents() {
+  content.innerHTML = `
+    <div class="panel">
+      <h2>إضافة طالب جديد</h2>
+      ${field("اسم الطالب", "studentName", "اكتب اسم الطالب")}
+      ${field("رقم الهاتف", "studentPhone", "اختياري", "tel")}
+      ${button("إضافة الطالب", "addStudent()")}
+    </div>
+    <div class="panel">
+      <h2>قائمة الطلاب (${db.students.length})</h2>
+      ${db.students.length ? db.students.map(s => `
+        <div class="form-row">
+          <div><strong>${escapeHTML(s.name)}</strong><p>${escapeHTML(s.phone)}</p></div>
+          ${button("حذف", `deleteStudent(${s.id})`, "danger")}
+        </div>
+      `).join("") : "<p>لا يوجد طلاب حتى الآن.</p>"}
+    </div>
+  `;
+}
+
+function addStudent() {
+  const name = document.getElementById("studentName").value.trim();
+  const phone = document.getElementById("studentPhone").value.trim();
+  if (!name) return toast("اكتب اسم الطالب أولاً");
+
+  db.students.push({ id: Date.now(), name, phone });
+  save();
+  render();
+  toast("تمت إضافة الطالب");
+}
+
+function deleteStudent(id) {
+  if (!confirm("هل تريد حذف هذا الطالب؟")) return;
+  db.students = db.students.filter(s => s.id !== id);
+  save();
+  render();
+  toast("تم حذف الطالب");
+}
+
+function renderAttendance() {
+  const today = new Date().toISOString().slice(0, 10);
+  content.innerHTML = `
+    <div class="panel">
+      <h2>تسجيل الحضور والغياب</h2>
+      <label>التاريخ</label>
+      <input type="date" id="attendanceDate" value="${today}">
+      <div id="attendanceList"></div>
+      ${button("حفظ الحضور", "saveAttendance()")}
+    </div>
+  `;
+
+  showAttendanceList();
+}
+
+function showAttendanceList() {
+  const date = document.getElementById("attendanceDate").value;
+  const old = db.attendance[date] || {};
+
+  document.getElementById("attendanceList").innerHTML =
+    db.students.map(s => `
+      <div class="form-row">
+        <strong>${escapeHTML(s.name)}</strong>
+        <select id="att_${s.id}">
+          <option value="present" ${old[s.id] === "present" ? "selected" : ""}>حاضر</option>
+          <option value="absent" ${old[s.id] === "absent" ? "selected" : ""}>غائب</option>
+        </select>
+      </div>
+    `).join("") || "<p>أضف الطلاب أولاً.</p>";
+
+  document.getElementById("attendanceDate").onchange = showAttendanceList;
+}
+
+function saveAttendance() {
+  const date = document.getElementById("attendanceDate").value;
+  if (!date) return toast("اختر التاريخ");
+
+  db.attendance[date] = {};
+  db.students.forEach(s => {
+    db.attendance[date][s.id] =
+      document.getElementById(`att_${s.id}`)?.value || "absent";
+  });
+
+  save();
+  toast("تم حفظ الحضور");
+}
+
+function renderHomework() {
+  content.innerHTML = `
+    <div class="panel">
+      <h2>إضافة واجب</h2>
+      ${field("عنوان الواجب", "homeworkTitle", "عنوان الواجب")}
+      <label>التفاصيل</label>
+      <textarea id="homeworkDetails" placeholder="تفاصيل الواجب"></textarea>
+      <label>آخر موعد للتسليم</label>
+      <input type="date" id="homeworkDate">
+      ${button("إضافة الواجب", "addHomework()")}
+    </div>
+    <div class="panel">
+      <h2>الواجبات</h2>
+      ${db.homework.map(h => `
+        <div class="form-row">
+          <div><strong>${escapeHTML(h.title)}</strong>
+          <p>${escapeHTML(h.details)}</p>
+          <small>${escapeHTML(h.date)}</small></div>
+          ${button("حذف", `deleteHomework(${h.id})`, "danger")}
+        </div>
+      `).join("") || "<p>لا توجد واجبات.</p>"}
+    </div>
+  `;
+}
+
+function addHomework() {
+  const title = document.getElementById("homeworkTitle").value.trim();
+  const details = document.getElementById("homeworkDetails").value.trim();
+  const date = document.getElementById("homeworkDate").value;
+  if (!title) return toast("اكتب عنوان الواجب");
+
+  db.homework.push({ id: Date.now(), title, details, date });
+  save();
+  render();
+  toast("تمت إضافة الواجب");
+}
+
+function deleteHomework(id) {
+  if (!confirm("حذف الواجب؟")) return;
+  db.homework = db.homework.filter(h => h.id !== id);
+  save();
+  render();
+}
+
+function renderGrades() {
+  content.innerHTML = `
+    <div class="panel">
+      <h2>تسجيل الدرجات</h2>
+      <label>الطالب</label>
+      <select id="gradeStudent">
+        ${db.students.map(s => `<option value="${s.id}">${escapeHTML(s.name)}</option>`).join("")}
+      </select>
+      ${field("اسم الاختبار", "gradeExam", "مثلاً اختبار الشهر")}
+      ${field("الدرجة", "gradeValue", "الدرجة", "number")}
+      ${field("النهاية الكبرى", "gradeMax", "مثلاً 30", "number")}
+      ${button("حفظ الدرجة", "addGrade()")}
+    </div>
+    <div class="panel">
+      <h2>سجل الدرجات</h2>
+      ${db.grades.map(g => {
+        const student = db.students.find(s => s.id === g.studentId);
+        return `<p>${escapeHTML(student?.name || "طالب محذوف")} — ${escapeHTML(g.exam)}: ${g.value}/${g.max}</p>`;
+      }).join("") || "<p>لا توجد درجات مسجلة.</p>"}
+    </div>
+  `;
+}
+
+function addGrade() {
+  const studentId = Number(document.getElementById("gradeStudent").value);
+  const exam = document.getElementById("gradeExam").value.trim();
+  const value = Number(document.getElementById("gradeValue").value);
+  const max = Number(document.getElementById("gradeMax").value);
+
+  if (!studentId || !exam || !Number.isFinite(value) || !Number.isFinite(max) || max <= 0 || value < 0 || value > max) {
+    return toast("راجع بيانات الدرجة");
+  }
+
+  db.grades.push({ id: Date.now(), studentId, exam, value, max });
+  save();
+  render();
+  toast("تم حفظ الدرجة");
+}
+
+function renderAssistants() {
+  content.innerHTML = `
+    <div class="panel">
+      <h2>إدارة أكواد المساعدين</h2>
+      <p>يمكنك تغيير اسم كل مساعد وكوده وتفعيل حسابه أو إيقافه.</p>
+      ${db.assistants.map((a, i) => `
+        <div class="panel">
+          <h3>المساعد ${i + 1}</h3>
+          <label>اسم المساعد</label>
+          <input id="assistantName${i}" value="${escapeHTML(a.name)}">
+          <label>الكود</label>
+          <input id="assistantCode${i}" value="${escapeHTML(a.code)}">
+          <label>
+            <input type="checkbox" id="assistantActive${i}" ${a.active ? "checked" : ""}>
+            الحساب مفعل
+          </label>
+          ${button("حفظ التعديلات", `saveAssistant(${i})`)}
+        </div>
+      `).join("")}
+    </div>
+  `;
+}
+
+function saveAssistant(i) {
+  const name = document.getElementById(`assistantName${i}`).value.trim();
+  const code = document.getElementById(`assistantCode${i}`).value.trim();
+  const active = document.getElementById(`assistantActive${i}`).checked;
+
+  if (!name || !code) return toast("اكتب الاسم والكود");
+  if (db.assistants.some((a, index) => index !== i && a.code === code)) {
+    return toast("هذا الكود مستخدم بالفعل");
+  }
+
+  db.assistants[i] = { name, code, active };
+  save();
+  toast("تم حفظ بيانات المساعد");
+}
+
+function renderSettings() {
+  content.innerHTML = `
+    <div class="panel">
+      <h2>إعدادات KERoles</h2>
+      <p>هذه نسخة تجريبية تحفظ البيانات داخل المتصفح الحالي فقط.</p>
+      <p>البيانات لا تنتقل تلقائياً إلى أجهزة أخرى.</p>
+      ${button("تصدير نسخة احتياطية", "exportData()")}
+      ${button("استيراد نسخة احتياطية", "document.getElementById('backupFile').click()")}
+      <input type="file" id="backupFile" accept=".json" style="display:none" onchange="importData(event)">
+    </div>
+  `;
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "KERoles-backup.json";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const imported = JSON.parse(reader.result);
+      if (!imported || !Array.isArray(imported.students) ||
+          !Array.isArray(imported.homework) ||
+          !Array.isArray(imported.grades) ||
+          !Array.isArray(imported.assistants) ||
+          typeof imported.attendance !== "object") {
+        throw new Error("Invalid backup");
+      }
+      db = imported;
+      save();
+      render();
+      toast("تم استيراد النسخة الاحتياطية");
+    } catch {
+      toast("ملف النسخة الاحتياطية غير صالح");
+    }
+  };
+  reader.readAsText(file);
+}
+
+render();
